@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  RESTAURANT
+  RIDER
+  ADMIN
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String?  @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+
+  restaurant   Restaurant?
+  rider        Rider?
+  customerOrders Order[] @relation("CustomerOrders")
+}
+
+model Restaurant {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  name      String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id])
+  orders Order[]
+}
+
+model Rider {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  lat         Float?
+  lng         Float?
+  capacity    Int      @default(2)
+  activeLoads Int      @default(0)
+  isOnline    Boolean  @default(false)
+  lastPing    DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User       @relation(fields: [userId], references: [id])
+  offers      DeliveryOffer[]
+  assignments DeliveryAssignment[]
+  locations   RiderLocation[]
+}
+
+model Order {
+  id           String      @id @default(uuid())
+  customerId   String
+  restaurantId String
+  status       OrderStatus @default(PLACED)
+  total        Decimal     @db.Decimal(12, 2)
+  deliveryLat  Float
+  deliveryLng  Float
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  customer    User      @relation("CustomerOrders", fields: [customerId], references: [id])
+  restaurant  Restaurant @relation(fields: [restaurantId], references: [id])
+  payment     Payment?
+  offers      DeliveryOffer[]
+  assignment  DeliveryAssignment?
+  events      OrderEvent[]
+  idempotency IdempotencyKey[]
+
+  @@index([status, createdAt])
+  @@index([restaurantId, status])
+}
+
+model DeliveryOffer {
+  id        String      @id @default(uuid())
+  orderId   String
+  riderId   String
+  status    OfferStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+  rider Rider @relation(fields: [riderId], references: [id])
+
+  @@index([riderId, status])
+  @@index([orderId, status])
+}
+
+model DeliveryAssignment {
+  id         String   @id @default(uuid())
+  orderId    String   @unique
+  riderId    String
+  assignedAt DateTime @default(now())
+  completedAt DateTime?
+
+  order Order @relation(fields: [orderId], references: [id])
+  rider Rider @relation(fields: [riderId], references: [id])
+
+  @@index([riderId, completedAt])
+}
+
+model RiderLocation {
+  id        String   @id @default(uuid())
+  riderId   String
+  lat       Float
+  lng       Float
+  recordedAt DateTime @default(now())
+
+  rider Rider @relation(fields: [riderId], references: [id])
+
+  @@index([riderId, recordedAt])
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  orderId   String        @unique
+  amount    Decimal       @db.Decimal(12, 2)
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model PaymentWebhook {
+  id          String   @id
+  eventType   String
+  processedAt DateTime @default(now())
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid())
+  orderId   String
+  type      String
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model IdempotencyKey {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  orderId   String
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
